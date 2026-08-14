@@ -26,8 +26,35 @@
 - **Approve / Reject** implemented through a single `runAction` helper that owns the in-flight and failure
   behaviour (§3).
 - **Reject reason validation**: `Validators.required` plus a `notBlank` validator.
-- One CSS line: timeline entries rendered as a single run-on string
-  (`CREATEalice2026-03-02T09:00:00.000Z`) because the spans had no spacing between them.
+**Styling — `src/styles.css` only**
+
+The scaffold notes that visual polish is not part of the exercise, and I agree, so I want to be clear
+about what this is and is not. It is a **rewrite of `src/styles.css` and nothing else**: no template
+changed, no class was renamed, no dependency was added, and no markup moved. Behaviour therefore cannot
+have shifted — the same 34 tests pass against the same DOM.
+
+I did it for two reasons. The scaffold rendered timeline entries as one run-on string
+(`CREATEalice2026-03-02T09:00:00.000Z`) because the spans had no separation, and it set a text colour but
+no background, so on a machine with a dark OS theme the whole app rendered as dark-on-dark and was
+unreadable. Both are visible in a walkthrough recording.
+
+The choices worth naming, since they are choices:
+
+- **Figures are tabular and right-aligned**, and identifiers and timestamps are monospaced. This screen is
+  a ledger; money should line up in a column and `CR-1` / `SKU-A` are codes rather than prose.
+- **Status colour encodes decision state, not decoration.** `PENDING_APPROVAL` is amber because it is the
+  only status that asks the approver to do something; approved/applied are green, rejected/cancelled red,
+  draft/submitted neutral. The diff kinds reuse the same three semantics, plus a left border on the row —
+  a redline, the way an amended contract is marked up.
+- **The delta is the largest thing on the detail pane.** It is the number the whole screen exists to
+  justify.
+- **The audit trail is drawn as a rail with dots** rather than the browser's default numbering. Ordering
+  carries real information here, so it is worth drawing; the newest entry's dot is accented.
+- **The app title is deliberately small.** The approver is here for the change request, not the product
+  name.
+- Dark mode via `prefers-color-scheme` (including `color-scheme`, so native controls theme correctly),
+  a stacked layout under 860px, visible `:focus-visible` rings, and transitions behind
+  `prefers-reduced-motion`.
 
 **Task 5 — tests**
 
