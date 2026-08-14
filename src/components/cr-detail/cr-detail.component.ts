@@ -56,8 +56,10 @@ export class CrDetailComponent implements OnInit {
 
 	/** Approval timeline, oldest-first. */
 	get timeline(): TimelineEntry[] {
-		// TODO: return the audit entries ordered chronologically (oldest first).
-		return this.detail?.audit ?? [];
+		// `getChangeRequest` returns `{ ...cr }` — a shallow copy — so `audit` is still the array the
+		// service holds. Sorting it in place would permanently reorder the stored audit trail, which is
+		// append-only by nature. Copy first, then sort the copy.
+		return [...(this.detail?.audit ?? [])].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 	}
 
 	/** Whether the current user may approve the loaded CR: the status must allow it AND the user must be permitted. */
