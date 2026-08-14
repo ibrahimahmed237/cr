@@ -56,6 +56,23 @@ The choices worth naming, since they are choices:
   a stacked layout under 860px, visible `:focus-visible` rings, and transitions behind
   `prefers-reduced-motion`.
 
+**Three defects I found by clicking through the running app**
+
+The first two were not caught by the provided tests or by mine, because both only ever rendered one CR
+into a fresh component. They only appear once you use the app as a reviewer would.
+
+- **Selecting a different CR did nothing.** The shell reuses one detail pane and rebinds `[id]`, so the
+  component instance is not recreated and `ngOnInit` runs exactly once. Clicking a second row updated the
+  input and nothing else — the pane kept showing the first CR. Fixed with `ngOnChanges`, which reloads on
+  every change to `id` after the first. A rejection reason typed against the previous CR is cleared at the
+  same time, because it belonged to that decision, not this one.
+- **A slow response could overwrite the CR you had moved on to.** `load()` and the action helper both
+  wrote their result into `state` unconditionally on resolve, so a late response for a CR you had
+  navigated away from would replace the one on screen. Both now capture the id they were issued for and
+  discard the result if the pane has since moved — the same class of problem as the double-click, one step
+  further out.
+- **The list went stale after a decision.** Covered under §5.
+
 **Task 5 — tests**
 
 The provided suite had 7 tests (5 passing, 2 failing on purpose). It now has **34, all passing**. Most of
@@ -91,6 +108,8 @@ note in §3).
 | **No duplicate action.** | `submitting` is set before the call and cleared in `finally`; both handlers return early while it is true. Two `approve()` calls on a 50 ms network produce **one** API call and **one** `APPROVE` audit entry. |
 | **A failed action never rewrites the CR.** | `runAction` replaces `state` only on success. On failure it sets `actionError` and leaves `state` untouched, so the status still reads `PENDING_APPROVAL` and the buttons become usable again for a retry. |
 | **The view never guesses the server's state.** | On success the component stores the `CrDetail` the API returned rather than patching the status locally, so the rendered status and audit trail are the server's. |
+| **A stale response never lands.** | `load()` and `runAction` capture the CR id they were issued for and discard the result if `this.id` has changed since. Selecting another CR mid-request cannot leave you looking at the wrong record. |
+| **The two panes agree.** | A successful decision emits `actioned`; the shell reloads the list, so a row's status never contradicts the detail pane beside it. |
 | **The audit trail is never reordered.** | `getChangeRequest` returns `{ ...cr }` — a shallow copy — so `audit` is still the array the service holds. `timeline` sorts a copy: `[...audit].sort(...)`. Sorting in place would permanently reorder the stored trail. A test asserts the source array is still newest-first after rendering. |
 | **A rejection always carries a real reason.** | `Validators.required` + `notBlank`; the value is trimmed before it is sent. |
 | **No blank screens.** | Every `ViewState` status has a rendered branch in both templates, and filtered-empty has its own message distinct from an empty org. |
@@ -141,9 +160,13 @@ note in §3).
 - **Whitespace-only rejection reasons are rejected.** `Validators.required` treats `'   '` as present, but
   the reason ends up on a permanent audit entry that someone reads later to understand why spend was
   refused. The value is also trimmed before it is sent.
-- **The list does not refresh after an action on the detail pane.** They are sibling components with no
-  shared store, and the brief scopes the exercise to the two screens. With more time I would lift the CR
-  into a small shared store, or have the detail component emit an output the shell listens to.
+- **The list refreshes after a decision, via an event rather than a shared store.** The two panes are
+  siblings that each load their own data, so approving on the detail screen left the list row reading
+  `PENDING_APPROVAL` beside a detail pane reading `REJECTED`. The detail component now emits `actioned`
+  with the server's CR on success, and the shell — which owns both panes — reloads the list. I chose an
+  output over giving the detail pane a reference to the list, or introducing a store, because the brief
+  rules out state-management libraries and one event is the smallest thing that makes the two views agree.
+  At more than two screens I would lift the CR into a small shared service instead.
 - **Six scaffold files ship failing `prettier --check`** (both templates, `cr-list.component.ts`,
   `cr-api.service.ts`, `fixtures.ts`, `index.html`). I left them alone and kept only my own added lines
   formatted, so the diff stays reviewable — running `npm run format` across the tree would have buried the
@@ -188,8 +211,9 @@ would want from the real service, and the UI is written on the assumption that t
 
 ## 8. What I'd improve with more time
 
-1. **Share the CR between the two panes** so approving on the detail screen updates the row in the list —
-   a small store, or an output event the shell forwards.
+1. **Show which row is selected.** The list emits a selection but never learns which CR is open, so once
+   you have clicked through a few there is no indication of what the detail pane is showing. An input
+   carrying the selected id and a modifier class would do it.
 2. **Optimistic concurrency in the client**, once the server exposes a version: send `If-Match`, and on a
    412 show "someone else acted on this" and re-read rather than overwriting.
 3. **Money formatting in the list.** The detail screen formats totals and delta; the list still renders a
