@@ -27,6 +27,9 @@ async function render(user: ReqUser, id: string): Promise<ComponentFixture<CrDet
 	return fixture;
 }
 
+const textOf = (fixture: ComponentFixture<CrDetailComponent>, selector: string): string =>
+	fixture.nativeElement.querySelector(selector).textContent.trim();
+
 const kindBySku = (fixture: ComponentFixture<CrDetailComponent>): Record<string, string | null> => {
 	const rows: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('.cr-diff__row'));
 	return Object.fromEntries(rows.map((row) => [row.querySelector('td')!.textContent!.trim(), row.getAttribute('data-kind')]));
@@ -79,6 +82,19 @@ describe('CrDetailComponent', () => {
 		expect(component.timeline.map((e) => e.action)).toEqual(['CREATE', 'SUBMIT', 'SEND_FOR_APPROVAL']);
 		// The API hands back a shallow copy, so `audit` is the service's own array: it must be untouched.
 		expect(component.detail!.audit.map((e) => e.action)).toEqual(['SEND_FOR_APPROVAL', 'SUBMIT', 'CREATE']);
+	});
+
+	it('renders the totals and a signed delta', async () => {
+		const fixture = await render(users.approver, 'CR-1'); // 8000 -> 8500, delta +500
+		const totals = textOf(fixture, '.cr-detail__totals');
+		expect(totals).toContain('USD 8,000.00');
+		expect(totals).toContain('USD 8,500.00');
+		expect(textOf(fixture, '.cr-detail__delta')).toBe('(Δ +USD 500.00)');
+	});
+
+	it('leaves a zero delta unsigned', async () => {
+		const fixture = await render(users.approver, 'CR-2');
+		expect(textOf(fixture, '.cr-detail__delta')).toBe('(Δ USD 0.00)');
 	});
 
 	it('offers no usable action on a CR that is not pending approval', async () => {

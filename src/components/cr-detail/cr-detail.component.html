@@ -12,7 +12,7 @@
 			<span class="cr-status" [attr.data-status]="cr.status">{{ cr.status }}</span>
 			<p class="cr-detail__totals">
 				{{ fmt(cr.baselineTotal) }} → {{ fmt(cr.newTotal) }}
-				<strong class="cr-detail__delta">(Δ {{ fmt(cr.delta) }})</strong>
+				<strong class="cr-detail__delta">(Δ {{ deltaLabel }})</strong>
 			</p>
 		</header>
 

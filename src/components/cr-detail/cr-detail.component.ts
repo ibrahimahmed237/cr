@@ -79,6 +79,17 @@ export class CrDetailComponent implements OnInit {
 		return this.detail ? formatMoney(amount, this.detail.currency) : String(amount);
 	}
 
+	/**
+	 * The delta with an explicit sign. An approver is deciding on the direction of spend, not just its
+	 * size, so a bare `USD 500.00` is ambiguous. `formatMoney` already emits a leading '-' for negatives,
+	 * so only an increase needs a sign added. `delta` is taken from the API rather than recomputed from
+	 * the totals — see IMPLEMENTATION_NOTES.md.
+	 */
+	get deltaLabel(): string {
+		const delta = this.detail?.delta ?? 0;
+		return delta > 0 ? `+${this.fmt(delta)}` : this.fmt(delta);
+	}
+
 	async approve(): Promise<void> {
 		// TODO: perform the approve action through the API and reflect the outcome in the view.
 		throw new Error('approve() not implemented');
