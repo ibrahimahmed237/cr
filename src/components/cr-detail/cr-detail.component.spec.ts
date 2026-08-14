@@ -175,6 +175,29 @@ describe('CrDetailComponent', () => {
 	});
 
 	describe('reject', () => {
+		it('stays blocked until a reason is entered', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			expect(rejectBtn(fixture).disabled).toBe(true);
+			typeReason(fixture, 'Increase not covered by the approved Q2 budget');
+			expect(rejectBtn(fixture).disabled).toBe(false);
+		});
+
+		it('stays blocked for a whitespace-only reason', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			typeReason(fixture, '   ');
+			expect(rejectBtn(fixture).disabled).toBe(true);
+			expect(fixture.componentInstance.rejectControl.hasError('notBlank')).toBe(true);
+		});
+
+		it('does not call the API when reject is invoked without a reason', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			const spy = jest.spyOn(TestBed.inject(CrApiService), 'reject');
+			await fixture.componentInstance.reject(); // as if the disabled button were bypassed
+			fixture.detectChanges();
+			expect(spy).not.toHaveBeenCalled();
+			expect(fixture.nativeElement.querySelector('.cr-actions__reason-error')).not.toBeNull();
+		});
+
 		it('sends the trimmed reason and shows it on the timeline', async () => {
 			const fixture = await render(users.approver, 'CR-1');
 			const spy = jest.spyOn(TestBed.inject(CrApiService), 'reject');

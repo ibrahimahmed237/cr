@@ -1,6 +1,6 @@
 import { Component, Input, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { AbstractControl, FormControl, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { CrApiService } from '../../api/cr-api.service';
 import { SessionService } from '../../session/session.service';
 import { CrDetail, TimelineEntry } from '../../models/cr.models';
@@ -8,6 +8,14 @@ import { idle, loading, ViewState } from '../../common/view-state';
 import { computeDiff, DiffRow } from '../diff.util';
 import { formatMoney } from '../../common/money.util';
 import { canApprovePolicy } from '../../common/permissions';
+
+/**
+ * `Validators.required` treats a string of spaces as present, but '   ' is not a rejection reason — it
+ * lands on a permanent audit entry that someone has to read later to understand why this was refused.
+ */
+function notBlank(control: AbstractControl): ValidationErrors | null {
+	return String(control.value ?? '').trim().length ? null : { notBlank: true };
+}
 
 /**
  * Change Request DETAIL page: loads a CR and renders the diff/preview, the approval timeline, and
@@ -28,8 +36,7 @@ export class CrDetailComponent implements OnInit {
 	submitting = false;
 	/** A failed action's message. Kept separate from `state` so a failure never rewrites the CR. */
 	actionError?: string;
-	// TODO: add validation so the form is invalid until a reason is entered.
-	rejectControl = new FormControl('', { nonNullable: true });
+	rejectControl = new FormControl('', { nonNullable: true, validators: [Validators.required, notBlank] });
 
 	constructor(private readonly api: CrApiService, private readonly session: SessionService) {}
 
