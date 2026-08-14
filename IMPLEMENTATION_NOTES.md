@@ -26,6 +26,8 @@
 - **Approve / Reject** implemented through a single `runAction` helper that owns the in-flight and failure
   behaviour (§3).
 - **Reject reason validation**: `Validators.required` plus a `notBlank` validator.
+- One CSS line: timeline entries rendered as a single run-on string
+  (`CREATEalice2026-03-02T09:00:00.000Z`) because the spans had no spacing between them.
 
 **Task 5 — tests**
 

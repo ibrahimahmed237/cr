@@ -46,6 +46,10 @@ button:disabled {
 [role='alert'] {
 	color: #b00020;
 }
+/* Without this the entry's spans run together as one string: "CREATEalice2026-03-02T09:00:00.000Z". */
+.cr-timeline__entry > span + span {
+	margin-left: 0.6rem;
+}
 .cr-diff__row[data-kind='changed'] {
 	background: #fff6e5;
 }
