@@ -35,6 +35,19 @@ const kindBySku = (fixture: ComponentFixture<CrDetailComponent>): Record<string,
 	return Object.fromEntries(rows.map((row) => [row.querySelector('td')!.textContent!.trim(), row.getAttribute('data-kind')]));
 };
 
+const approveBtn = (fixture: ComponentFixture<CrDetailComponent>): HTMLButtonElement =>
+	fixture.nativeElement.querySelector('.cr-actions__approve');
+const rejectBtn = (fixture: ComponentFixture<CrDetailComponent>): HTMLButtonElement =>
+	fixture.nativeElement.querySelector('.cr-actions__reject-btn');
+
+/** Type into the reason box the way a user would, so the reactive control picks the value up. */
+function typeReason(fixture: ComponentFixture<CrDetailComponent>, value: string): void {
+	const textarea: HTMLTextAreaElement = fixture.nativeElement.querySelector('.cr-actions__reason');
+	textarea.value = value;
+	textarea.dispatchEvent(new Event('input'));
+	fixture.detectChanges();
+}
+
 describe('CrDetailComponent', () => {
 	it('loads and renders the change request title', async () => {
 		const fixture = await render(users.approver, 'CR-1');
@@ -43,8 +56,7 @@ describe('CrDetailComponent', () => {
 
 	it('disables Approve for a read-only viewer on a pending CR', async () => {
 		const fixture = await render(users.viewer, 'CR-1'); // viewer: cr_r_o only; CR-1 is PENDING_APPROVAL
-		const approveBtn: HTMLButtonElement = fixture.nativeElement.querySelector('.cr-actions__approve');
-		expect(approveBtn.disabled).toBe(true);
+		expect(approveBtn(fixture).disabled).toBe(true);
 	});
 
 	it('does not offer the Reject block to a read-only viewer', async () => {
@@ -99,8 +111,94 @@ describe('CrDetailComponent', () => {
 
 	it('offers no usable action on a CR that is not pending approval', async () => {
 		const fixture = await render(users.approver, 'CR-2'); // APPLIED — approval authority is irrelevant
-		const approveBtn: HTMLButtonElement = fixture.nativeElement.querySelector('.cr-actions__approve');
-		expect(approveBtn.disabled).toBe(true);
+		expect(approveBtn(fixture).disabled).toBe(true);
 		expect(fixture.nativeElement.querySelector('.cr-actions__reject')).toBeNull();
+	});
+
+	describe('approve', () => {
+		it('renders the status the server returned and stops offering the actions', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			approveBtn(fixture).click();
+			await flush();
+			fixture.detectChanges();
+			expect(textOf(fixture, '.cr-status')).toBe('APPROVED');
+			expect(approveBtn(fixture).disabled).toBe(true);
+			expect(fixture.nativeElement.querySelector('.cr-actions__reject')).toBeNull();
+		});
+
+		it('leaves the change request untouched and re-enables the action when the call fails', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			TestBed.inject(CrApiService).failNext = true;
+			approveBtn(fixture).click();
+			await flush();
+			fixture.detectChanges();
+			expect(textOf(fixture, '.cr-actions__error')).toContain('Network error');
+			expect(textOf(fixture, '.cr-status')).toBe('PENDING_APPROVAL'); // no optimistic status change
+			expect(approveBtn(fixture).disabled).toBe(false); // the user can retry
+		});
+
+		it('disables both actions while the call is in flight', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			TestBed.inject(CrApiService).latencyMs = 50;
+			typeReason(fixture, 'so Reject would otherwise be enabled');
+
+			const pending = fixture.componentInstance.approve(); // deliberately not awaited
+			fixture.detectChanges();
+			expect(approveBtn(fixture).disabled).toBe(true);
+			expect(rejectBtn(fixture).disabled).toBe(true);
+
+			await pending;
+			fixture.detectChanges();
+			expect(textOf(fixture, '.cr-status')).toBe('APPROVED');
+		});
+
+		it('sends a single API call when Approve is triggered twice on a slow network', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			const api = TestBed.inject(CrApiService);
+			api.latencyMs = 50;
+			const spy = jest.spyOn(api, 'approve');
+
+			// The double-click: the second call lands while the first is still in flight.
+			await Promise.all([fixture.componentInstance.approve(), fixture.componentInstance.approve()]);
+
+			expect(spy).toHaveBeenCalledTimes(1);
+			fixture.detectChanges();
+			expect(fixture.componentInstance.detail!.audit.filter((e) => e.action === 'APPROVE').length).toBe(1);
+		});
+
+		it('does not call the API for a user without approval authority', async () => {
+			const fixture = await render(users.viewer, 'CR-1');
+			const spy = jest.spyOn(TestBed.inject(CrApiService), 'approve');
+			await fixture.componentInstance.approve(); // as if the disabled button were bypassed
+			expect(spy).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('reject', () => {
+		it('sends the trimmed reason and shows it on the timeline', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			const spy = jest.spyOn(TestBed.inject(CrApiService), 'reject');
+			typeReason(fixture, '  Increase not covered by the approved Q2 budget  ');
+			rejectBtn(fixture).click();
+			await flush();
+			fixture.detectChanges();
+
+			expect(spy).toHaveBeenCalledWith(users.approver, 'CR-1', expect.any(String), 'Increase not covered by the approved Q2 budget');
+			expect(textOf(fixture, '.cr-status')).toBe('REJECTED');
+			expect(textOf(fixture, '.cr-timeline__note')).toBe('Increase not covered by the approved Q2 budget');
+		});
+
+		it('keeps the typed reason when the call fails, so it does not have to be retyped', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			TestBed.inject(CrApiService).failNext = true;
+			typeReason(fixture, 'Increase not covered by the approved Q2 budget');
+			rejectBtn(fixture).click();
+			await flush();
+			fixture.detectChanges();
+
+			expect(textOf(fixture, '.cr-actions__error')).toContain('Network error');
+			expect(textOf(fixture, '.cr-status')).toBe('PENDING_APPROVAL');
+			expect(fixture.componentInstance.rejectControl.value).toBe('Increase not covered by the approved Q2 budget');
+		});
 	});
 });

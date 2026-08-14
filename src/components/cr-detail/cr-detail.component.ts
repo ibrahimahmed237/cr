@@ -24,7 +24,9 @@ export class CrDetailComponent implements OnInit {
 	@Input() id!: string;
 
 	state: ViewState<CrDetail> = idle();
+	/** True only while an approve/reject call is in flight. Guards against a second, duplicate action. */
 	submitting = false;
+	/** A failed action's message. Kept separate from `state` so a failure never rewrites the CR. */
 	actionError?: string;
 	// TODO: add validation so the form is invalid until a reason is entered.
 	rejectControl = new FormControl('', { nonNullable: true });
@@ -91,13 +93,36 @@ export class CrDetailComponent implements OnInit {
 	}
 
 	async approve(): Promise<void> {
-		// TODO: perform the approve action through the API and reflect the outcome in the view.
-		throw new Error('approve() not implemented');
+		// Re-checked here, not only in the template's [disabled]: an approval is a financial and audit
+		// event, so the guard belongs where the call is actually made.
+		if (!this.canApprove || this.submitting) return;
+		await this.runAction(() => this.api.approve(this.session.user, this.id, new Date().toISOString()));
 	}
 
 	async reject(): Promise<void> {
-		// TODO: require a valid rejectControl, then perform the reject action through the API and
-		//       reflect the outcome in the view.
-		throw new Error('reject() not implemented');
+		this.rejectControl.markAsTouched(); // surfaces the validation message if the reason is missing
+		if (!this.canReject || this.submitting || this.rejectControl.invalid) return;
+		const reason = this.rejectControl.value.trim();
+		await this.runAction(() => this.api.reject(this.session.user, this.id, new Date().toISOString(), reason));
+	}
+
+	/**
+	 * Runs one approve/reject call and folds the outcome back into the view.
+	 *
+	 * On success the view takes the `CrDetail` the API returned rather than a locally patched copy, so
+	 * the rendered status and audit trail are the server's, not a guess. On failure `state` is left
+	 * exactly as it was — the CR keeps its real status and the user sees an error instead of a screen
+	 * that claims a decision was recorded when it was not.
+	 */
+	private async runAction(call: () => Promise<CrDetail>): Promise<void> {
+		this.submitting = true;
+		this.actionError = undefined;
+		try {
+			this.state = { status: 'loaded', data: await call() };
+		} catch (err) {
+			this.actionError = (err as Error).message;
+		} finally {
+			this.submitting = false;
+		}
 	}
 }
