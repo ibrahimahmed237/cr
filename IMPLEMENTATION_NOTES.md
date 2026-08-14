@@ -1,12 +1,36 @@
 # Implementation Notes
 
-> Fill this in as part of your submission. 1–2 pages, bullet points are fine. Delete these
-> instructions before submitting.
-
 ## 1. What I changed
-<!-- Grouped by task: bugs fixed and features implemented (component + template). -->
 
--
+**Task 1 — the two seeded bugs, fixed at the root**
+
+- `computeDiff` compared only `unitPrice`, so a line whose quantity or description changed was reported
+  as `unchanged`. It now compares **quantity, unit price and description** (see §5 for why description is
+  in that list).
+- `canApprove` returned true for any `PENDING_APPROVAL` CR regardless of who was looking at it. It now
+  requires **both** the status *and* `canApprovePolicy(user)`. `canReject` had the same defect; I fixed it
+  at the same time even though no provided test covered it.
+
+**Task 2 — list**
+
+- Implemented `visibleRows` so the rendered table narrows by the selected status (`ALL` shows everything).
+- Added a **filtered-empty** state. Previously, filtering to a status with no matches rendered a headed
+  table with an empty body and no explanation. The table is now gated on there being visible rows, and a
+  distinct `.cr-list__no-match` message names the active filter.
+
+**Task 3 — detail**
+
+- **Timeline** ordered oldest-first, sorting a *copy* of the audit array (§3).
+- **Signed delta**: an increase renders as `+USD 500.00`. `formatMoney` already signs negatives, and zero
+  stays unsigned.
+- **Approve / Reject** implemented through a single `runAction` helper that owns the in-flight and failure
+  behaviour (§3).
+- **Reject reason validation**: `Validators.required` plus a `notBlank` validator.
+
+**Task 5 — tests**
+
+The provided suite had 7 tests (5 passing, 2 failing on purpose). It now has **34, all passing**. Most of
+the added ones assert on rendered DOM rather than on class methods.
 
 ## 2. Component & state model
 
@@ -27,26 +51,121 @@ Everything else the templates render is a **getter** derived from that state —
 `timeline`, `deltaLabel`, `canApprove`, `canReject`. Angular re-reads getters on each change-detection
 pass, so derived values can never drift out of sync with their source the way a cached field would. The
 getters are kept pure and cheap: no side effects, no mutation of the underlying data (see the timeline
-note in §5).
+note in §3).
 
 ## 3. Invariants I keep
-<!-- Which properties the UI guarantees, and where in the component/template each is enforced. -->
 
 | Invariant | How / where |
 |---|---|
+| **The UI never offers an action the user may not take.** | `canApprove` / `canReject` require the CR to be `PENDING_APPROVAL` **and** `canApprovePolicy(user)`. The template binds both to `[disabled]` and `*ngIf`. |
+| **No invalid action ever reaches the API.** | `approve()` / `reject()` re-check `canApprove` / `canReject` at the call site and return early. The template's `[disabled]` is the affordance; the guard in the handler is the control. Pinned by two tests that call the methods directly, as if the disabled button were bypassed. |
+| **No duplicate action.** | `submitting` is set before the call and cleared in `finally`; both handlers return early while it is true. Two `approve()` calls on a 50 ms network produce **one** API call and **one** `APPROVE` audit entry. |
+| **A failed action never rewrites the CR.** | `runAction` replaces `state` only on success. On failure it sets `actionError` and leaves `state` untouched, so the status still reads `PENDING_APPROVAL` and the buttons become usable again for a retry. |
+| **The view never guesses the server's state.** | On success the component stores the `CrDetail` the API returned rather than patching the status locally, so the rendered status and audit trail are the server's. |
+| **The audit trail is never reordered.** | `getChangeRequest` returns `{ ...cr }` — a shallow copy — so `audit` is still the array the service holds. `timeline` sorts a copy: `[...audit].sort(...)`. Sorting in place would permanently reorder the stored trail. A test asserts the source array is still newest-first after rendering. |
+| **A rejection always carries a real reason.** | `Validators.required` + `notBlank`; the value is trimmed before it is sent. |
+| **No blank screens.** | Every `ViewState` status has a rendered branch in both templates, and filtered-empty has its own message distinct from an empty org. |
 
 ## 4. Testing strategy
-<!-- What you tested (component/DOM vs pure) and why; what you deliberately skipped given the budget. -->
 
--
+- **DOM-level where the behaviour is a rendered one.** Disabled buttons are asserted via
+  `HTMLButtonElement.disabled`, the diff via the `data-kind` attribute the template stamps on each row,
+  the timeline via the rendered order of `.cr-timeline__action`, the filter by dispatching a real `change`
+  event on the `<select>`, and the rejection reason by dispatching `input` on the textarea so the reactive
+  control picks it up the way it would from a user.
+- **Pure tests where the logic is pure.** `computeDiff` keeps its unit tests; the DOM test for the diff
+  panel is a counterpart, not a replacement.
+- **Unhappy paths are driven through the mock, not through real delays** — `failNext` for failures,
+  `latencyMs = 50` for the in-flight assertions. To assert mid-flight state I call the action *without*
+  awaiting it, run change detection, assert, then await.
+- **The double-click test is the one that matters most.** It spies on `api.approve`, fires two overlapping
+  `approve()` calls, and asserts one API call and one `APPROVE` audit entry. I verified it actually bites
+  by removing the `submitting` guard: the spy then records two calls.
+- **Deliberately skipped, given the budget:** a test for the retry button on the error state, and tests
+  for the demo shell in `src/app/` (it is glue for the walkthrough, not part of the exercise).
 
-## 5. Assumptions
-<!-- Where the requirements left room for interpretation, the calls you made and why. -->
+## 5. Assumptions and judgment calls
 
--
+- **`description` is part of the diff comparison.** Fixture CR-2 ("Replace SKU-B supplier") has identical
+  quantity, unit price and `delta: 0` — only the description changes. Comparing prices alone would report
+  a supplier substitution as `unchanged`, which is exactly the amendment an approver most needs to see. A
+  change with no financial delta is still a change that needs review.
+- **`canReject` reuses `canApprovePolicy`.** The policy convention defines `r` / `a` / `x` and no dedicated
+  reject action, and rejecting exercises the same approval authority over the same CR. If the real contract
+  adds a reject policy, this is a one-line change in one getter.
+- **Approve stays rendered-but-disabled while the Reject block is removed entirely.** This is
+  intentionally inconsistent, and it is inherited: the provided spec asserts
+  `querySelector('.cr-actions__approve').disabled`, which requires the button to still be in the DOM,
+  while the scaffold's Reject block is wrapped in `*ngIf="canReject"`. I kept both behaviours rather than
+  break a provided test. My own preference would be one rule for both — keep both controls visible and
+  disabled, so a read-only user can see that the actions exist and that they are not theirs, rather than
+  wondering whether the page failed to load.
+- **Filtered-empty is a distinct state from an empty org.** `state.status === 'empty'` means the
+  organization genuinely has no change requests; `.cr-list__no-match` means the active filter excluded them
+  all. They need different messages because they need different responses from the user.
+- **`delta` is trusted from the API, not recomputed as `newTotal - baselineTotal`.** The fixtures agree
+  either way. `delta` is a server field carried on both `CrSummary` and `CrDetail`, and the list screen has
+  no line items or totals from which to derive it — recomputing it on the detail screen only would create a
+  second source of truth for the same number, on one of the two screens. Money arithmetic belongs on the
+  server. If the two ever disagreed, I would want that surfaced as a server bug rather than silently
+  papered over by the client.
+- **Whitespace-only rejection reasons are rejected.** `Validators.required` treats `'   '` as present, but
+  the reason ends up on a permanent audit entry that someone reads later to understand why spend was
+  refused. The value is also trimmed before it is sent.
+- **The list does not refresh after an action on the detail pane.** They are sibling components with no
+  shared store, and the brief scopes the exercise to the two screens. With more time I would lift the CR
+  into a small shared store, or have the detail component emit an output the shell listens to.
+- **Six scaffold files ship failing `prettier --check`** (both templates, `cr-list.component.ts`,
+  `cr-api.service.ts`, `fixtures.ts`, `index.html`). I left them alone and kept only my own added lines
+  formatted, so the diff stays reviewable — running `npm run format` across the tree would have buried the
+  real changes in unrelated reflows.
 
 ## 6. Where I used AI
--
 
-## 7. What I'd improve with more time
--
+I used Claude Code throughout, and I can explain and modify every line in this repo.
+
+- **Orientation.** Angular is new to me — I am a backend engineer (NestJS / Kafka / Prisma). I used it to
+  walk the scaffold file by file and translate Angular concepts into terms I already know (a component's
+  getters as computed properties re-read per change-detection pass, `TestBed` as a DI container for tests,
+  `ViewState<T>` as a discriminated union over a request lifecycle).
+- **Implementation and tests.** Drafting the component code and the specs, then iterating on them. Every
+  behavioural decision in §5 is mine; the diff-comparison call in particular came out of reading fixture
+  CR-2 and noticing the `delta: 0` supplier swap.
+- **Review.** Two things it caught that I would have missed as an Angular newcomer: that
+  `getChangeRequest` returns a shallow copy, so sorting `audit` mutates the service's own array; and that
+  the provided spec's `querySelector(...).disabled` assertion constrains Approve to stay in the DOM.
+- **What I did not delegate.** The scoping, the invariants in §3, and the verification that the
+  double-click test genuinely fails without its guard.
+
+## 7. Notes on the real service contract
+
+I did not build a backend — the brief rules it out, twice. But building against the mock surfaced things I
+would want from the real service, and the UI is written on the assumption that they exist:
+
+- **Server-side status guard.** The mock's `transition()` has none: it will approve an already-`APPROVED`
+  CR and append a second `APPROVE` entry. A real service should answer **409 Conflict** for any transition
+  out of a non-`PENDING_APPROVAL` state. My `submitting` guard is defence-in-depth for one browser tab; it
+  is not, and cannot be, the control.
+- **Idempotency on approve/reject.** A retry on a flaky network must not produce two audit entries. An
+  idempotency key on the mutation, or a conditional update keyed on the current status, gives the client a
+  safe retry.
+- **Optimistic concurrency for concurrent approvers.** Two reviewers with the CR open should not both win.
+  A version or `ETag` with `If-Match` makes the second one lose cleanly with a 412 and re-read.
+- **Policy enforced server-side.** The UI must never *offer* an action the user cannot take, but the API is
+  what *stops* them. The mock already gets this right for org scoping — a cross-org read answers
+  `Not found`, which the detail page renders as its error state — while leaving policy to the client.
+- **Append-only audit.** Entries should only ever be added, never reordered or edited. That is the same
+  reason the UI sorts a copy rather than the array it was handed.
+
+## 8. What I'd improve with more time
+
+1. **Share the CR between the two panes** so approving on the detail screen updates the row in the list —
+   a small store, or an output event the shell forwards.
+2. **Optimistic concurrency in the client**, once the server exposes a version: send `If-Match`, and on a
+   412 show "someone else acted on this" and re-read rather than overwriting.
+3. **Money formatting in the list.** The detail screen formats totals and delta; the list still renders a
+   raw `delta` number. It is scaffold behaviour I left alone, but it should use `formatMoney`.
+4. **Accessibility pass.** The states already use `role="status"` / `role="alert"`, but the rows are
+   clickable `<tr>`s with no keyboard affordance, and the diff table has no caption or scope attributes.
+5. **A test for the error-state retry button**, and a small harness for driving the demo shell's user
+   switcher, so the permission matrix is covered end-to-end rather than per component.
