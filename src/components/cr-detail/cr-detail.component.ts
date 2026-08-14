@@ -1,4 +1,4 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { AbstractControl, FormControl, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { CrApiService } from '../../api/cr-api.service';
@@ -28,8 +28,15 @@ function notBlank(control: AbstractControl): ValidationErrors | null {
 	imports: [CommonModule, ReactiveFormsModule],
 	templateUrl: './cr-detail.component.html',
 })
-export class CrDetailComponent implements OnInit {
+export class CrDetailComponent implements OnInit, OnChanges {
 	@Input() id!: string;
+
+	/**
+	 * Emitted with the server's CR after a successful approve/reject. The list is a sibling component
+	 * with no shared store, so the shell listens for this and refreshes the list — otherwise the row
+	 * would still read PENDING_APPROVAL next to a detail pane reading REJECTED.
+	 */
+	@Output() actioned = new EventEmitter<CrDetail>();
 
 	state: ViewState<CrDetail> = idle();
 	/** True only while an approve/reject call is in flight. Guards against a second, duplicate action. */
@@ -44,15 +51,42 @@ export class CrDetailComponent implements OnInit {
 		void this.load();
 	}
 
+	/**
+	 * The shell points this one pane at whichever CR is selected, so the component instance is reused
+	 * and `ngOnInit` runs only once. Without this, picking a different row in the list left the pane
+	 * showing the previous change request.
+	 *
+	 * The first change is skipped because `ngOnChanges` fires before `ngOnInit`, which owns the initial
+	 * load — and because a directly-assigned `id` (as the tests do) produces no change record at all.
+	 */
+	ngOnChanges(changes: SimpleChanges): void {
+		if (changes['id'] && !changes['id'].firstChange) {
+			// A half-typed reason belongs to the CR it was typed for, not to this one.
+			this.rejectControl.reset();
+			void this.load();
+		}
+	}
+
 	async load(): Promise<void> {
+		const requested = this.id;
 		this.state = loading();
 		this.actionError = undefined;
 		try {
-			const detail = await this.api.getChangeRequest(this.session.user, this.id);
+			const detail = await this.api.getChangeRequest(this.session.user, requested);
+			if (this.isStale(requested)) return;
 			this.state = { status: 'loaded', data: detail };
 		} catch (err) {
+			if (this.isStale(requested)) return;
 			this.state = { status: 'error', data: null, error: (err as Error).message };
 		}
+	}
+
+	/**
+	 * True when the pane moved to a different CR while a request was in flight. A slow response for the
+	 * CR you just navigated away from must not overwrite the one you are now looking at.
+	 */
+	private isStale(requestedId: string): boolean {
+		return this.id !== requestedId;
 	}
 
 	get detail(): CrDetail | null {
@@ -122,11 +156,16 @@ export class CrDetailComponent implements OnInit {
 	 * that claims a decision was recorded when it was not.
 	 */
 	private async runAction(call: () => Promise<CrDetail>): Promise<void> {
+		const actedOn = this.id;
 		this.submitting = true;
 		this.actionError = undefined;
 		try {
-			this.state = { status: 'loaded', data: await call() };
+			const updated = await call();
+			if (this.isStale(actedOn)) return; // the decision still stands; this pane just moved on
+			this.state = { status: 'loaded', data: updated };
+			this.actioned.emit(updated);
 		} catch (err) {
+			if (this.isStale(actedOn)) return;
 			this.actionError = (err as Error).message;
 		} finally {
 			this.submitting = false;

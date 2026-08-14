@@ -1,3 +1,4 @@
+import { Component, ViewChild } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CrDetailComponent } from './cr-detail.component';
 import { SessionService } from '../../session/session.service';
@@ -6,6 +7,9 @@ import { users } from '../../api/fixtures';
 import { CrDetail, ReqUser } from '../../models/cr.models';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+
+/** What the DOM helpers below need, so they work against either the bare component or the host fixture. */
+type Rendered = { nativeElement: HTMLElement; detectChanges(): void };
 
 /** Builds the component without triggering `ngOnInit`, so a test can arm the API first. */
 async function setup(user: ReqUser, id: string): Promise<{ fixture: ComponentFixture<CrDetailComponent>; api: CrApiService }> {
@@ -27,10 +31,9 @@ async function render(user: ReqUser, id: string): Promise<ComponentFixture<CrDet
 	return fixture;
 }
 
-const textOf = (fixture: ComponentFixture<CrDetailComponent>, selector: string): string =>
-	fixture.nativeElement.querySelector(selector).textContent.trim();
+const textOf = (fixture: Rendered, selector: string): string => (fixture.nativeElement.querySelector(selector)?.textContent ?? '').trim();
 
-const textsOf = (fixture: ComponentFixture<CrDetailComponent>, selector: string): string[] =>
+const textsOf = (fixture: Rendered, selector: string): string[] =>
 	Array.from(fixture.nativeElement.querySelectorAll(selector) as NodeListOf<HTMLElement>).map((el) => (el.textContent ?? '').trim());
 
 /** The loaded CR held by the component. Throws rather than asserting non-null, so a failure reads clearly. */
@@ -41,19 +44,56 @@ function loadedCr(fixture: ComponentFixture<CrDetailComponent>): CrDetail {
 }
 
 /** Maps each rendered diff row's SKU (its first cell) to the `data-kind` the template stamped on it. */
-const kindBySku = (fixture: ComponentFixture<CrDetailComponent>): Record<string, string | null> => {
+const kindBySku = (fixture: Rendered): Record<string, string | null> => {
 	const rows = Array.from(fixture.nativeElement.querySelectorAll('.cr-diff__row') as NodeListOf<HTMLElement>);
 	return Object.fromEntries(rows.map((row) => [(row.querySelector('td')?.textContent ?? '').trim(), row.getAttribute('data-kind')]));
 };
 
-const approveBtn = (fixture: ComponentFixture<CrDetailComponent>): HTMLButtonElement =>
-	fixture.nativeElement.querySelector('.cr-actions__approve');
-const rejectBtn = (fixture: ComponentFixture<CrDetailComponent>): HTMLButtonElement =>
-	fixture.nativeElement.querySelector('.cr-actions__reject-btn');
+const approveBtn = (fixture: Rendered): HTMLButtonElement =>
+	fixture.nativeElement.querySelector('.cr-actions__approve') as HTMLButtonElement;
+const rejectBtn = (fixture: Rendered): HTMLButtonElement =>
+	fixture.nativeElement.querySelector('.cr-actions__reject-btn') as HTMLButtonElement;
+
+/**
+ * Stands in for the app shell, which binds `[id]` and reuses one detail pane for whichever CR is
+ * selected. Driving the input through a real template binding is the point: it is what makes Angular
+ * call `ngOnChanges`, and assigning `componentInstance.id` directly would not.
+ */
+@Component({
+	standalone: true,
+	imports: [CrDetailComponent],
+	template: '<app-cr-detail [id]="id" (actioned)="decisions = decisions + 1"></app-cr-detail>',
+})
+class HostComponent {
+	id = 'CR-1';
+	decisions = 0;
+	@ViewChild(CrDetailComponent) detail!: CrDetailComponent;
+}
+
+async function renderHost(user: ReqUser): Promise<{ fixture: ComponentFixture<HostComponent>; api: CrApiService }> {
+	TestBed.configureTestingModule({
+		imports: [HostComponent],
+		providers: [{ provide: SessionService, useValue: { user } }],
+	});
+	await TestBed.compileComponents();
+	const fixture = TestBed.createComponent(HostComponent);
+	fixture.detectChanges();
+	await flush();
+	fixture.detectChanges();
+	return { fixture, api: TestBed.inject(CrApiService) };
+}
+
+/** Re-render after the host points the pane at a different CR, letting the load settle. */
+async function selectCr(fixture: ComponentFixture<HostComponent>, id: string): Promise<void> {
+	fixture.componentInstance.id = id;
+	fixture.detectChanges();
+	await flush();
+	fixture.detectChanges();
+}
 
 /** Type into the reason box the way a user would, so the reactive control picks the value up. */
-function typeReason(fixture: ComponentFixture<CrDetailComponent>, value: string): void {
-	const textarea: HTMLTextAreaElement = fixture.nativeElement.querySelector('.cr-actions__reason');
+function typeReason(fixture: Rendered, value: string): void {
+	const textarea = fixture.nativeElement.querySelector('.cr-actions__reason') as HTMLTextAreaElement;
 	textarea.value = value;
 	textarea.dispatchEvent(new Event('input'));
 	fixture.detectChanges();
@@ -120,6 +160,44 @@ describe('CrDetailComponent', () => {
 		const fixture = await render(users.approver, 'CR-2'); // APPLIED — approval authority is irrelevant
 		expect(approveBtn(fixture).disabled).toBe(true);
 		expect(fixture.nativeElement.querySelector('.cr-actions__reject')).toBeNull();
+	});
+
+	describe('when the shell selects a different change request', () => {
+		it('loads the newly selected one into the same pane', async () => {
+			const { fixture } = await renderHost(users.approver);
+			expect(textOf(fixture, '.cr-detail__header h2')).toBe('Add 1 unit of SKU-A');
+
+			await selectCr(fixture, 'CR-2');
+
+			expect(textOf(fixture, '.cr-detail__header h2')).toBe('Replace SKU-B supplier');
+			expect(textOf(fixture, '.cr-status')).toBe('APPLIED');
+		});
+
+		it('clears a rejection reason typed against the previous change request', async () => {
+			const { fixture } = await renderHost(users.approver);
+			typeReason(fixture, 'Increase not covered by the approved Q2 budget');
+
+			await selectCr(fixture, 'CR-3');
+
+			expect(fixture.componentInstance.detail.rejectControl.value).toBe('');
+		});
+
+		it('ignores a slow response for a change request the pane has moved away from', async () => {
+			const { fixture, api } = await renderHost(users.approver);
+
+			api.latencyMs = 40; // CR-2's load will still be in flight...
+			fixture.componentInstance.id = 'CR-2';
+			fixture.detectChanges();
+			api.latencyMs = 0; // ...when CR-3 is selected and resolves first
+			fixture.componentInstance.id = 'CR-3';
+			fixture.detectChanges();
+
+			await new Promise((r) => setTimeout(r, 60));
+			fixture.detectChanges();
+
+			// Without the staleness check, CR-2's late response would overwrite the CR the user is on.
+			expect(textOf(fixture, '.cr-detail__header h2')).toBe('Extend agreement term');
+		});
 	});
 
 	describe('approve', () => {
@@ -216,6 +294,24 @@ describe('CrDetailComponent', () => {
 			expect(spy).toHaveBeenCalledWith(users.approver, 'CR-1', expect.any(String), 'Increase not covered by the approved Q2 budget');
 			expect(textOf(fixture, '.cr-status')).toBe('REJECTED');
 			expect(textOf(fixture, '.cr-timeline__note')).toBe('Increase not covered by the approved Q2 budget');
+		});
+
+		it('announces a successful decision so the shell can refresh the list', async () => {
+			const { fixture } = await renderHost(users.approver);
+			typeReason(fixture, 'Increase not covered by the approved Q2 budget');
+			rejectBtn(fixture).click();
+			await flush();
+			fixture.detectChanges();
+			expect(fixture.componentInstance.decisions).toBe(1);
+		});
+
+		it('stays silent when the decision failed', async () => {
+			const { fixture, api } = await renderHost(users.approver);
+			api.failNext = true;
+			approveBtn(fixture).click();
+			await flush();
+			fixture.detectChanges();
+			expect(fixture.componentInstance.decisions).toBe(0);
 		});
 
 		it('keeps the typed reason when the call fails, so it does not have to be retyped', async () => {
