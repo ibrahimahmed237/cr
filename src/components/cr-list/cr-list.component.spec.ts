@@ -71,6 +71,14 @@ describe('CrListComponent', () => {
 		expect(rows[0].textContent).toContain('CR-1');
 	});
 
+	it('distinguishes a filtered-empty list from an empty org', async () => {
+		const fixture = await render(users.approver); // org-alpha has rows, but none are REJECTED
+		selectStatus(fixture, 'REJECTED');
+		expect(fixture.nativeElement.querySelector('.cr-list__no-match').textContent).toContain('REJECTED');
+		expect(fixture.nativeElement.querySelector('.cr-list__table')).toBeNull();
+		expect(fixture.nativeElement.querySelector('.cr-list__empty')).toBeNull(); // the org is not empty
+	});
+
 	it('restores every row when the filter goes back to ALL', async () => {
 		const fixture = await render(users.approver);
 		selectStatus(fixture, 'DRAFT');
