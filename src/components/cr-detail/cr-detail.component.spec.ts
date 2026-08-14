@@ -31,4 +31,9 @@ describe('CrDetailComponent', () => {
 		const approveBtn: HTMLButtonElement = fixture.nativeElement.querySelector('.cr-actions__approve');
 		expect(approveBtn.disabled).toBe(true);
 	});
+
+	it('does not offer the Reject block to a read-only viewer', async () => {
+		const fixture = await render(users.viewer, 'CR-1');
+		expect(fixture.nativeElement.querySelector('.cr-actions__reject')).toBeNull();
+	});
 });
