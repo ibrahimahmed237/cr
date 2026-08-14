@@ -26,12 +26,42 @@
 - **Approve / Reject** implemented through a single `runAction` helper that owns the in-flight and failure
   behaviour (§3).
 - **Reject reason validation**: `Validators.required` plus a `notBlank` validator.
+
+**Task 4 — permissions and UX states**
+
+- Action availability depends on **both** the CR's status and the user's policy, in one place each
+  (`canApprove` / `canReject`), and is re-checked at the call site (§3).
+- Every `ViewState` branch is rendered in both templates — loading, loaded, empty, error — plus the
+  filtered-empty case the scaffold left blank. A read-only user sees the whole record and no usable action.
+
+**Task 5 — tests**
+
+The provided suite had 7 tests (5 passing, 2 failing on purpose). It now has **39, all passing**. Most of
+the added ones assert on rendered DOM rather than on class methods.
+
+**Three defects I found by clicking through the running app**
+
+The first two were not caught by the provided tests or by mine, because both only ever rendered one CR
+into a fresh component. They only appear once you use the app as a reviewer would.
+
+- **Selecting a different CR did nothing.** The shell reuses one detail pane and rebinds `[id]`, so the
+  component instance is not recreated and `ngOnInit` runs exactly once. Clicking a second row updated the
+  input and nothing else — the pane kept showing the first CR. Fixed with `ngOnChanges`, which reloads on
+  every change to `id` after the first. A rejection reason typed against the previous CR is cleared at the
+  same time, because it belonged to that decision, not this one.
+- **A slow response could overwrite the CR you had moved on to.** `load()` and the action helper both
+  wrote their result into `state` unconditionally on resolve, so a late response for a CR you had
+  navigated away from would replace the one on screen. Both now capture the id they were issued for and
+  discard the result if the pane has since moved — the same class of problem as the double-click, one step
+  further out.
+- **The list went stale after a decision.** Covered under §5.
+
 **Styling — `src/styles.css` only**
 
 The scaffold notes that visual polish is not part of the exercise, and I agree, so I want to be clear
 about what this is and is not. It is a **rewrite of `src/styles.css` and nothing else**: no template
 changed, no class was renamed, no dependency was added, and no markup moved. Behaviour therefore cannot
-have shifted — the same 34 tests pass against the same DOM.
+have shifted — the suite passed untouched against the same DOM.
 
 I did it for two reasons. The scaffold rendered timeline entries as one run-on string
 (`CREATEalice2026-03-02T09:00:00.000Z`) because the spans had no separation, and it set a text colour but
@@ -55,28 +85,6 @@ The choices worth naming, since they are choices:
 - Dark mode via `prefers-color-scheme` (including `color-scheme`, so native controls theme correctly),
   a stacked layout under 860px, visible `:focus-visible` rings, and transitions behind
   `prefers-reduced-motion`.
-
-**Three defects I found by clicking through the running app**
-
-The first two were not caught by the provided tests or by mine, because both only ever rendered one CR
-into a fresh component. They only appear once you use the app as a reviewer would.
-
-- **Selecting a different CR did nothing.** The shell reuses one detail pane and rebinds `[id]`, so the
-  component instance is not recreated and `ngOnInit` runs exactly once. Clicking a second row updated the
-  input and nothing else — the pane kept showing the first CR. Fixed with `ngOnChanges`, which reloads on
-  every change to `id` after the first. A rejection reason typed against the previous CR is cleared at the
-  same time, because it belonged to that decision, not this one.
-- **A slow response could overwrite the CR you had moved on to.** `load()` and the action helper both
-  wrote their result into `state` unconditionally on resolve, so a late response for a CR you had
-  navigated away from would replace the one on screen. Both now capture the id they were issued for and
-  discard the result if the pane has since moved — the same class of problem as the double-click, one step
-  further out.
-- **The list went stale after a decision.** Covered under §5.
-
-**Task 5 — tests**
-
-The provided suite had 7 tests (5 passing, 2 failing on purpose). It now has **34, all passing**. Most of
-the added ones assert on rendered DOM rather than on class methods.
 
 ## 2. Component & state model
 
@@ -126,11 +134,16 @@ note in §3).
 - **Unhappy paths are driven through the mock, not through real delays** — `failNext` for failures,
   `latencyMs = 50` for the in-flight assertions. To assert mid-flight state I call the action *without*
   awaiting it, run change detection, assert, then await.
-- **The double-click test is the one that matters most.** It spies on `api.approve`, fires two overlapping
-  `approve()` calls, and asserts one API call and one `APPROVE` audit entry. I verified it actually bites
-  by removing the `submitting` guard: the spy then records two calls.
-- **Deliberately skipped, given the budget:** a test for the retry button on the error state, and tests
-  for the demo shell in `src/app/` (it is glue for the walkthrough, not part of the exercise).
+- **A host component where the wiring is the thing under test.** The `id`-change tests bind `[id]` through
+  a real template, because that is what makes Angular call `ngOnChanges` — assigning `componentInstance.id`
+  directly produces no change record and would have passed against the broken code.
+- **I checked that the important tests actually fail.** For the three guards that carry the most weight —
+  the duplicate-action guard, the `ngOnChanges` reload and the stale-response check — I removed each one
+  and confirmed the matching test went red before restoring it. A test that cannot fail is not coverage.
+- **Deliberately skipped, given the budget:** a test for the retry button on the error state, and tests for
+  the demo shell in `src/app/`. The shell now carries one behaviour (forwarding `actioned` to reload the
+  list), so that gap is real rather than trivial; the component-side contract — that a successful decision
+  emits and a failed one does not — is tested, and only the forwarding is not.
 
 ## 5. Assumptions and judgment calls
 
@@ -172,7 +185,24 @@ note in §3).
   formatted, so the diff stays reviewable — running `npm run format` across the tree would have buried the
   real changes in unrelated reflows.
 
-## 6. Where I used AI
+## 6. Tradeoffs
+
+The three I would defend, each of which cost something:
+
+- **Two guards on the same action instead of one.** The template's `[disabled]` and the early return in
+  `approve()` overlap, which is duplication. I kept both because they do different jobs: the attribute is
+  the affordance and the early return is the control, and the control has to sit where the call is made.
+  The cost is that a reader has to understand why the same condition appears twice; the comment says so.
+- **An output event instead of a shared store**, to keep the list and detail panes in agreement. A store
+  would scale better and would not need the shell to mediate. The event is smaller, adds no dependency and
+  no new concept, and stays inside the architecture the scaffold set. At a third screen this is the wrong
+  call and I would switch.
+- **Trusting the server's `delta` rather than deriving it from the totals.** Deriving would make the detail
+  screen internally consistent by construction. Trusting keeps one source of truth for a money figure that
+  also appears on the list, where nothing is available to derive it from. I would rather a server/client
+  disagreement show up as a visible bug than be silently hidden by a client-side recomputation.
+
+## 7. Where I used AI
 
 I used Claude Code throughout, and I can explain and modify every line in this repo.
 
@@ -189,7 +219,7 @@ I used Claude Code throughout, and I can explain and modify every line in this r
 - **What I did not delegate.** The scoping, the invariants in §3, and the verification that the
   double-click test genuinely fails without its guard.
 
-## 7. Notes on the real service contract
+## 8. Notes on the real service contract
 
 I did not build a backend — the brief rules it out, twice. But building against the mock surfaced things I
 would want from the real service, and the UI is written on the assumption that they exist:
@@ -209,7 +239,7 @@ would want from the real service, and the UI is written on the assumption that t
 - **Append-only audit.** Entries should only ever be added, never reordered or edited. That is the same
   reason the UI sorts a copy rather than the array it was handed.
 
-## 8. What I'd improve with more time
+## 9. What I'd improve with more time
 
 1. **Show which row is selected.** The list emits a selection but never learns which CR is open, so once
    you have clicked through a few there is no indication of what the detail pane is showing. An input
