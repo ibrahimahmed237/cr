@@ -3,7 +3,7 @@ import { CrDetailComponent } from './cr-detail.component';
 import { SessionService } from '../../session/session.service';
 import { CrApiService } from '../../api/cr-api.service';
 import { users } from '../../api/fixtures';
-import { ReqUser } from '../../models/cr.models';
+import { CrDetail, ReqUser } from '../../models/cr.models';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -30,9 +30,20 @@ async function render(user: ReqUser, id: string): Promise<ComponentFixture<CrDet
 const textOf = (fixture: ComponentFixture<CrDetailComponent>, selector: string): string =>
 	fixture.nativeElement.querySelector(selector).textContent.trim();
 
+const textsOf = (fixture: ComponentFixture<CrDetailComponent>, selector: string): string[] =>
+	Array.from(fixture.nativeElement.querySelectorAll(selector) as NodeListOf<HTMLElement>).map((el) => (el.textContent ?? '').trim());
+
+/** The loaded CR held by the component. Throws rather than asserting non-null, so a failure reads clearly. */
+function loadedCr(fixture: ComponentFixture<CrDetailComponent>): CrDetail {
+	const detail = fixture.componentInstance.detail;
+	if (!detail) throw new Error('expected the component to hold a loaded change request');
+	return detail;
+}
+
+/** Maps each rendered diff row's SKU (its first cell) to the `data-kind` the template stamped on it. */
 const kindBySku = (fixture: ComponentFixture<CrDetailComponent>): Record<string, string | null> => {
-	const rows: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('.cr-diff__row'));
-	return Object.fromEntries(rows.map((row) => [row.querySelector('td')!.textContent!.trim(), row.getAttribute('data-kind')]));
+	const rows = Array.from(fixture.nativeElement.querySelectorAll('.cr-diff__row') as NodeListOf<HTMLElement>);
+	return Object.fromEntries(rows.map((row) => [(row.querySelector('td')?.textContent ?? '').trim(), row.getAttribute('data-kind')]));
 };
 
 const approveBtn = (fixture: ComponentFixture<CrDetailComponent>): HTMLButtonElement =>
@@ -82,18 +93,14 @@ describe('CrDetailComponent', () => {
 
 	it('renders the timeline oldest-first', async () => {
 		const fixture = await render(users.approver, 'CR-1'); // CR-1's fixture audit is stored newest-first
-		const actions = Array.from(fixture.nativeElement.querySelectorAll('.cr-timeline__action')).map((el) =>
-			(el as HTMLElement).textContent!.trim(),
-		);
-		expect(actions).toEqual(['CREATE', 'SUBMIT', 'SEND_FOR_APPROVAL']);
+		expect(textsOf(fixture, '.cr-timeline__action')).toEqual(['CREATE', 'SUBMIT', 'SEND_FOR_APPROVAL']);
 	});
 
 	it('does not reorder the audit array it was given', async () => {
 		const fixture = await render(users.approver, 'CR-1');
-		const component = fixture.componentInstance;
-		expect(component.timeline.map((e) => e.action)).toEqual(['CREATE', 'SUBMIT', 'SEND_FOR_APPROVAL']);
+		expect(fixture.componentInstance.timeline.map((e) => e.action)).toEqual(['CREATE', 'SUBMIT', 'SEND_FOR_APPROVAL']);
 		// The API hands back a shallow copy, so `audit` is the service's own array: it must be untouched.
-		expect(component.detail!.audit.map((e) => e.action)).toEqual(['SEND_FOR_APPROVAL', 'SUBMIT', 'CREATE']);
+		expect(loadedCr(fixture).audit.map((e) => e.action)).toEqual(['SEND_FOR_APPROVAL', 'SUBMIT', 'CREATE']);
 	});
 
 	it('renders the totals and a signed delta', async () => {
@@ -163,7 +170,7 @@ describe('CrDetailComponent', () => {
 
 			expect(spy).toHaveBeenCalledTimes(1);
 			fixture.detectChanges();
-			expect(fixture.componentInstance.detail!.audit.filter((e) => e.action === 'APPROVE').length).toBe(1);
+			expect(loadedCr(fixture).audit.filter((e) => e.action === 'APPROVE').length).toBe(1);
 		});
 
 		it('does not call the API for a user without approval authority', async () => {
