@@ -6,7 +6,7 @@ import { SessionService } from '../../session/session.service';
 import { CrDetail, TimelineEntry } from '../../models/cr.models';
 import { idle, loading, ViewState } from '../../common/view-state';
 import { computeDiff, DiffRow } from '../diff.util';
-import { formatMoney } from '../../common/money.util';
+import { formatDelta, formatMoney } from '../../common/money.util';
 import { canApprovePolicy } from '../../common/permissions';
 
 /**
@@ -123,14 +123,11 @@ export class CrDetailComponent implements OnInit, OnChanges {
 	}
 
 	/**
-	 * The delta with an explicit sign. An approver is deciding on the direction of spend, not just its
-	 * size, so a bare `USD 500.00` is ambiguous. `formatMoney` already emits a leading '-' for negatives,
-	 * so only an increase needs a sign added. `delta` is taken from the API rather than recomputed from
-	 * the totals — see IMPLEMENTATION_NOTES.md.
+	 * The delta with its direction made explicit. `delta` is taken from the API rather than recomputed
+	 * from the totals — see IMPLEMENTATION_NOTES.md. The list renders the same field the same way.
 	 */
 	get deltaLabel(): string {
-		const delta = this.detail?.delta ?? 0;
-		return delta > 0 ? `+${this.fmt(delta)}` : this.fmt(delta);
+		return this.detail ? formatDelta(this.detail.delta, this.detail.currency) : '';
 	}
 
 	async approve(): Promise<void> {

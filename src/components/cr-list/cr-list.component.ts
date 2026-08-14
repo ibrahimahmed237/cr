@@ -1,9 +1,10 @@
-import { Component, EventEmitter, OnInit, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CrApiService } from '../../api/cr-api.service';
 import { SessionService } from '../../session/session.service';
 import { CrStatus, CrSummary } from '../../models/cr.models';
 import { idle, loading, ViewState } from '../../common/view-state';
+import { formatDelta } from '../../common/money.util';
 
 /**
  * Change Request LIST page. Loads the caller's CRs and renders loading / loaded / empty / error
@@ -18,6 +19,8 @@ import { idle, loading, ViewState } from '../../common/view-state';
 })
 export class CrListComponent implements OnInit {
 	@Output() select = new EventEmitter<string>();
+	/** The CR the detail pane is showing, so the list can mark which row is open. */
+	@Input() selectedId: string | null = null;
 
 	state: ViewState<CrSummary[]> = idle();
 	statusFilter: CrStatus | 'ALL' = 'ALL';
@@ -41,6 +44,11 @@ export class CrListComponent implements OnInit {
 
 	onFilterChange(value: string): void {
 		this.statusFilter = value as CrStatus | 'ALL';
+	}
+
+	/** A row's delta as signed money. Each summary carries its own currency; the detail pane formats it the same way. */
+	deltaLabel(row: CrSummary): string {
+		return formatDelta(row.delta, row.currency);
 	}
 
 	/** Rows to render, after applying the active status filter. */

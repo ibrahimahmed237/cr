@@ -126,7 +126,8 @@ h3 {
 
 .app-layout {
 	display: grid;
-	grid-template-columns: minmax(300px, 380px) 1fr;
+	/* Wide enough for the widest row: id + title + a PENDING_APPROVAL badge + a signed money delta. */
+	grid-template-columns: minmax(340px, 440px) 1fr;
 	gap: 1.25rem;
 	padding: 1.25rem 1.5rem 3rem;
 	align-items: start;
@@ -200,6 +201,12 @@ td {
 	vertical-align: top;
 }
 
+/* Never let a long row push the page sideways; the table scrolls inside its own pane instead. */
+.cr-list,
+.cr-detail {
+	overflow-x: auto;
+}
+
 tbody tr:last-child td {
 	border-bottom: 0;
 }
@@ -233,6 +240,15 @@ tbody tr:last-child td {
 
 .cr-list__row:hover {
 	background: var(--accent-wash);
+}
+
+/* Which change request the detail pane is currently showing. */
+.cr-list__row--selected td {
+	background: var(--accent-wash);
+}
+
+.cr-list__row--selected td:first-child {
+	box-shadow: inset 3px 0 0 var(--accent);
 }
 
 /* ---------------------------------------------------------------- status */

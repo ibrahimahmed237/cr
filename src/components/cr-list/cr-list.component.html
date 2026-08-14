@@ -37,11 +37,16 @@
 			</tr>
 		</thead>
 		<tbody>
-			<tr *ngFor="let cr of visibleRows" class="cr-list__row" (click)="select.emit(cr.id)">
+			<tr
+				*ngFor="let cr of visibleRows"
+				class="cr-list__row"
+				[class.cr-list__row--selected]="cr.id === selectedId"
+				(click)="select.emit(cr.id)"
+			>
 				<td>{{ cr.id }}</td>
 				<td>{{ cr.title }}</td>
 				<td><span class="cr-status" [attr.data-status]="cr.status">{{ cr.status }}</span></td>
-				<td>{{ cr.delta }}</td>
+				<td>{{ deltaLabel(cr) }}</td>
 			</tr>
 		</tbody>
 	</table>

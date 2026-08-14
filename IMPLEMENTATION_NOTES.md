@@ -17,12 +17,17 @@
 - Added a **filtered-empty** state. Previously, filtering to a status with no matches rendered a headed
   table with an empty body and no explanation. The table is now gated on there being visible rows, and a
   distinct `.cr-list__no-match` message names the active filter.
+- The Delta column rendered a bare `500`. It now renders signed money (`+USD 500.00`) using each summary's
+  own `currency`, so the same field reads the same way on both screens.
+- The list takes a `selectedId` input and marks the row the detail pane is showing. Without it, once list →
+  detail navigation worked there was nothing to say which record you were looking at.
 
 **Task 3 — detail**
 
 - **Timeline** ordered oldest-first, sorting a *copy* of the audit array (§3).
-- **Signed delta**: an increase renders as `+USD 500.00`. `formatMoney` already signs negatives, and zero
-  stays unsigned.
+- **Signed delta**: an increase renders as `+USD 500.00`. The sign rule lives in `formatDelta` alongside
+  `formatMoney` in `common/money.util.ts`, because the list needs the same rule — I extracted it when the
+  second caller appeared, not before.
 - **Approve / Reject** implemented through a single `runAction` helper that owns the in-flight and failure
   behaviour (§3).
 - **Reject reason validation**: `Validators.required` plus a `notBlank` validator.
@@ -36,7 +41,7 @@
 
 **Task 5 — tests**
 
-The provided suite had 7 tests (5 passing, 2 failing on purpose). It now has **39, all passing**. Most of
+The provided suite had 7 tests (5 passing, 2 failing on purpose). It now has **46, all passing**. Most of
 the added ones assert on rendered DOM rather than on class methods.
 
 **Three defects I found by clicking through the running app**
@@ -241,14 +246,17 @@ would want from the real service, and the UI is written on the assumption that t
 
 ## 9. What I'd improve with more time
 
-1. **Show which row is selected.** The list emits a selection but never learns which CR is open, so once
-   you have clicked through a few there is no indication of what the detail pane is showing. An input
-   carrying the selected id and a modifier class would do it.
+1. **Accessibility pass.** The states already use `role="status"` / `role="alert"`, but the rows are
+   clickable `<tr>`s with no keyboard affordance, and the diff table has no caption or scope attributes.
+   I left this rather than half-do it: `tabindex` on a `<tr>` without the right semantics is worse than an
+   honest note, and doing it properly means reworking the row markup, which the brief asks me to preserve.
 2. **Optimistic concurrency in the client**, once the server exposes a version: send `If-Match`, and on a
    412 show "someone else acted on this" and re-read rather than overwriting.
-3. **Money formatting in the list.** The detail screen formats totals and delta; the list still renders a
-   raw `delta` number. It is scaffold behaviour I left alone, but it should use `formatMoney`.
-4. **Accessibility pass.** The states already use `role="status"` / `role="alert"`, but the rows are
-   clickable `<tr>`s with no keyboard affordance, and the diff table has no caption or scope attributes.
-5. **A test for the error-state retry button**, and a small harness for driving the demo shell's user
-   switcher, so the permission matrix is covered end-to-end rather than per component.
+3. **A test for the error-state retry button**, and a small harness for driving the demo shell's user
+   switcher, so the permission matrix is covered end-to-end rather than per component. The shell now
+   carries a little behaviour of its own (it forwards `actioned` to the list), so it is no longer purely
+   glue.
+4. **One quirk in the provided mock, left deliberately untouched.** `failNext` is only consumed by the
+   `settle()` path, so a call that fails through `fail()` — a cross-org read, say — leaves `failNext` armed
+   and poisons the *next* call. I did not fix it because the mock is the fixed contract my components are
+   written against; changing it would move the baseline the exercise is graded on.

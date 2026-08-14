@@ -79,6 +79,23 @@ describe('CrListComponent', () => {
 		expect(fixture.nativeElement.querySelector('.cr-list__empty')).toBeNull(); // the org is not empty
 	});
 
+	it('renders the delta as signed money rather than a bare number', async () => {
+		const fixture = await render(users.approver);
+		const rows: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('.cr-list__row'));
+		expect(rows[0].textContent).toContain('+USD 500.00'); // CR-1 increases committed spend
+		expect(rows[1].textContent).toContain('USD 0.00'); // CR-2 is a supplier swap at the same price
+		expect(rows[1].textContent).not.toContain('+USD 0.00');
+	});
+
+	it('marks the row the detail pane is showing', async () => {
+		const fixture = await render(users.approver);
+		fixture.componentInstance.selectedId = 'CR-2';
+		fixture.detectChanges();
+		const selected: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('.cr-list__row--selected'));
+		expect(selected.length).toBe(1);
+		expect(selected[0].textContent).toContain('CR-2');
+	});
+
 	it('restores every row when the filter goes back to ALL', async () => {
 		const fixture = await render(users.approver);
 		selectStatus(fixture, 'DRAFT');
