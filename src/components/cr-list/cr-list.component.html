@@ -18,7 +18,16 @@
 
 	<p *ngIf="state.status === 'empty'" class="cr-list__empty">No change requests to show.</p>
 
-	<table *ngIf="state.status === 'loaded'" class="cr-list__table">
+	<!--
+		Two different "nothing to show" cases, deliberately kept apart:
+		`.cr-list__empty` above means the org genuinely has no change requests, while
+		`.cr-list__no-match` below means the active filter excluded them all.
+	-->
+	<p *ngIf="state.status === 'loaded' && !visibleRows.length" class="cr-list__no-match">
+		No change requests match the {{ statusFilter }} filter.
+	</p>
+
+	<table *ngIf="state.status === 'loaded' && visibleRows.length" class="cr-list__table">
 		<thead>
 			<tr>
 				<th>ID</th>
@@ -28,11 +37,16 @@
 			</tr>
 		</thead>
 		<tbody>
-			<tr *ngFor="let cr of visibleRows" class="cr-list__row" (click)="select.emit(cr.id)">
+			<tr
+				*ngFor="let cr of visibleRows"
+				class="cr-list__row"
+				[class.cr-list__row--selected]="cr.id === selectedId"
+				(click)="select.emit(cr.id)"
+			>
 				<td>{{ cr.id }}</td>
 				<td>{{ cr.title }}</td>
 				<td><span class="cr-status" [attr.data-status]="cr.status">{{ cr.status }}</span></td>
-				<td>{{ cr.delta }}</td>
+				<td>{{ deltaLabel(cr) }}</td>
 			</tr>
 		</tbody>
 	</table>

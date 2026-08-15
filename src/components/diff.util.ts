@@ -13,8 +13,9 @@ export interface DiffRow {
  * Compute the line-item diff shown in the preview panel: which SKUs were added, removed, changed,
  * or left unchanged between the baseline and the proposed line items.
  *
- * Heads-up: the change-detection here is not quite right — a line that changed is sometimes reported
- * as unchanged. `diff.spec.ts` surfaces the defect; the root cause lives in this file.
+ * A line counts as changed when any material field differs: quantity, unit price, or description.
+ * Quantity and price move committed spend; description covers substitutions such as a supplier swap,
+ * which can leave the totals identical while still requiring review (see fixture CR-2).
  */
 export function computeDiff(baseline: LineItem[], proposed: LineItem[]): DiffRow[] {
 	const rows: DiffRow[] = [];
@@ -27,7 +28,7 @@ export function computeDiff(baseline: LineItem[], proposed: LineItem[]): DiffRow
 			rows.push({ sku: b.sku, kind: 'removed', baseline: b });
 			continue;
 		}
-		const changed = b.unitPrice !== p.unitPrice;
+		const changed = b.quantity !== p.quantity || b.unitPrice !== p.unitPrice || b.description !== p.description;
 		rows.push({ sku: b.sku, kind: changed ? 'changed' : 'unchanged', baseline: b, proposed: p });
 	}
 	for (const p of proposed) {

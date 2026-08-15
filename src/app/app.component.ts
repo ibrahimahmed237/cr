@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CrListComponent } from '../components/cr-list/cr-list.component';
 import { CrDetailComponent } from '../components/cr-detail/cr-detail.component';
@@ -24,7 +24,18 @@ export class AppComponent {
 	selectedId: string | null = 'CR-1';
 	show = true;
 
+	@ViewChild(CrListComponent) private readonly list?: CrListComponent;
+
 	constructor(public readonly session: SessionService) {}
+
+	/**
+	 * The list and the detail pane are siblings that each load their own data, so a decision taken in
+	 * one is invisible to the other. Rather than give the detail pane a reference to the list, it
+	 * announces that it acted and the shell — which owns both — refreshes the list.
+	 */
+	onActioned(): void {
+		void this.list?.load();
+	}
 
 	switchUser(key: string): void {
 		this.session.user = users[key];

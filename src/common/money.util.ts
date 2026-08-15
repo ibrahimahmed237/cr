@@ -9,3 +9,15 @@ export function formatMoney(amount: number, currency: string): string {
 	const withSep = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 	return `${currency} ${withSep}.${frac}`;
 }
+
+/**
+ * A change in committed spend, with its direction made explicit: formatDelta(500, 'USD') -> '+USD 500.00'.
+ *
+ * An approver is deciding on the direction of spend, not just its size, so a bare 'USD 500.00' is
+ * ambiguous. `formatMoney` already emits a leading '-' for a decrease, so only an increase needs a sign
+ * adding; zero stays unsigned.
+ */
+export function formatDelta(amount: number, currency: string): string {
+	const formatted = formatMoney(amount, currency);
+	return amount > 0 ? `+${formatted}` : formatted;
+}

@@ -12,7 +12,7 @@
 			<span class="cr-status" [attr.data-status]="cr.status">{{ cr.status }}</span>
 			<p class="cr-detail__totals">
 				{{ fmt(cr.baselineTotal) }} → {{ fmt(cr.newTotal) }}
-				<strong class="cr-detail__delta">(Δ {{ fmt(cr.delta) }})</strong>
+				<strong class="cr-detail__delta">(Δ {{ deltaLabel }})</strong>
 			</p>
 		</header>
 
@@ -27,8 +27,8 @@
 					<tr *ngFor="let row of diff" class="cr-diff__row" [attr.data-kind]="row.kind">
 						<td>{{ row.sku }}</td>
 						<td class="cr-diff__kind">{{ row.kind }}</td>
-						<td>{{ row.baseline ? row.baseline.quantity + ' × ' + fmt(row.baseline.unitPrice) : '—' }}</td>
-						<td>{{ row.proposed ? row.proposed.quantity + ' × ' + fmt(row.proposed.unitPrice) : '—' }}</td>
+						<td>{{ row.baseline ? row.baseline.description + ' · ' + row.baseline.quantity + ' × ' + fmt(row.baseline.unitPrice) : '—' }}</td>
+						<td>{{ row.proposed ? row.proposed.description + ' · ' + row.proposed.quantity + ' × ' + fmt(row.proposed.unitPrice) : '—' }}</td>
 					</tr>
 				</tbody>
 			</table>
