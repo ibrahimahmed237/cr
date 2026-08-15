@@ -131,6 +131,14 @@ describe('CrDetailComponent', () => {
 		expect(kindBySku(fixture)).toEqual({ 'SKU-B': 'changed' });
 	});
 
+	it('shows the description, so a description-only change is visible and not just asserted', async () => {
+		const fixture = await render(users.approver, 'CR-2');
+		const cells = textsOf(fixture, '.cr-diff__row td');
+		// Without the description on screen, before and after read identically on a row marked 'changed'.
+		expect(cells).toContain('Widget B · 30 × USD 100.00');
+		expect(cells).toContain('Widget B (new supplier) · 30 × USD 100.00');
+	});
+
 	it('renders the timeline oldest-first', async () => {
 		const fixture = await render(users.approver, 'CR-1'); // CR-1's fixture audit is stored newest-first
 		expect(textsOf(fixture, '.cr-timeline__action')).toEqual(['CREATE', 'SUBMIT', 'SEND_FOR_APPROVAL']);
